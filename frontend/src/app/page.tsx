@@ -1,85 +1,120 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { getExpenses, addExpenseAI, getSummary } from '@/lib/api';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { isAxiosError } from 'axios';
+import { getExpenses, addExpenseAI, type Expense } from '@/lib/api';
 import ExpenseCard from '@/components/ExpenseCard';
 import ExpenseChart from '@/components/ExpenseChart';
 
-interface Expense {
-  id: number;
-  title: string;
-  amount: number;
-  category: string;
-  date: string;
-}
-
-interface SummaryData {
-  [key: string]: number;
-}
-
 export default function Home() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
-  const [summary, setSummary] = useState<SummaryData>({});
+  const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [sort, setSort] = useState("newest");
+  const description = useRef<HTMLTextAreaElement>(null);
 
-  const fetchData = async () => {
-    try {
-      const resExp = await getExpenses();
-      const resSum = await getSummary();
-      setExpenses(resExp.data);
-      setSummary(resSum.data);
-    } catch (error) {
-      console.error("Failed to fetch data", error);
+  useLayoutEffect(() => {
+    const field = description.current;
+    if (!field) return;
+    function resize() {
+      if (!field) return;
+      field.style.height = "auto";
+      field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
     }
-  };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [inputText]);
+
+  const sortedExpenses = [...expenses];
+  if (sort === "oldest") {
+    sortedExpenses.sort((a, b) => (a.date || "~").localeCompare(b.date || "~") || a.id - b.id);
+  } else if (sort === "amount") {
+    sortedExpenses.sort((a, b) => b.amount - a.amount);
+  } else if (sort === "category") {
+    sortedExpenses.sort((a, b) => a.category.localeCompare(b.category, "en"));
+  }
+
+  async function fetchData() {
+    try {
+      const rows = (await getExpenses()).data;
+      const categories = [...rows].sort((a, b) => a.id - b.id).map(row => row.category);
+      let previous: string[] = [];
+      try {
+        const stored = JSON.parse(localStorage.getItem("expense-category-order") || "[]");
+        if (Array.isArray(stored)) previous = stored.filter(name => typeof name === "string");
+      } catch { /* Storage may be unavailable. */ }
+      const order = [...new Set([...previous, ...categories])];
+      try {
+        localStorage.setItem("expense-category-order", JSON.stringify(order));
+      } catch { /* The chart also works without persistent storage. */ }
+      setCategoryOrder(order);
+      setExpenses(rows);
+      setError("");
+    } catch {
+      setError("Could not load expenses. Please refresh the page.");
+    }
+  }
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, []);
 
-  const handleAISubmit = async () => {
-    if (!inputText) return;
+  async function handleAISubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || !inputText.trim()) return;
     setLoading(true);
     try {
       await addExpenseAI(inputText);
       setInputText("");
       await fetchData();
-    } catch (error) {
-      console.error("AI processing failed", error);
+    } catch (err) {
+      const detail = isAxiosError(err) && err.response?.data?.detail;
+      setError(typeof detail === "string" ? detail : "Could not add this expense. Please try again.");
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   return (
-    <main className="max-w-md mx-auto p-6 bg-gray-50 min-h-screen">
-      <h1 className="text-2xl font-bold mb-2">Guten Tag, Alexander!</h1>
-      <p className="text-gray-500 mb-6">Total Balance: <span className="text-black font-bold">€2,450.00</span></p>
+    <main className="max-w-md mx-auto p-6 bg-gray-50 text-gray-950 min-h-screen">
+      <h1 className="text-2xl font-bold mb-6">Expense Tracker</h1>
+      <ExpenseChart expenses={expenses} categoryOrder={categoryOrder} />
 
-      {Object.keys(summary).length > 0 && <ExpenseChart data={summary} />}
-
-      <div className="bg-blue-600 p-6 rounded-3xl text-white mb-8 shadow-lg">
-        <h2 className="font-semibold mb-4 text-center text-blue-100">Magic AI Input ✨</h2>
-        <input 
-          className="w-full p-3 rounded-xl text-black outline-none focus:ring-2 focus:ring-blue-300"
-          placeholder="e.g. 50€ for Groceries"
+      <form onSubmit={handleAISubmit} className="bg-blue-700 p-6 rounded-3xl text-white mb-8 shadow-lg">
+        <label htmlFor="description" className="block font-semibold mb-4 text-center">Describe an expense</label>
+        <textarea id="description" ref={description} rows={1} required
+          className="block w-full resize-none overflow-hidden p-3 rounded-xl bg-white border-2 border-slate-500 text-gray-950 focus:ring-2 focus:ring-blue-300"
+          placeholder="e.g. I spent €50 on groceries yesterday"
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
-        <button 
-          onClick={handleAISubmit}
-          disabled={loading}
-          className="w-full mt-3 bg-white text-blue-600 font-bold py-3 rounded-xl hover:bg-gray-100 transition disabled:opacity-50"
-        >
-          {loading ? "Analyzing..." : "Process with Gemini 2.0"}
+        <button disabled={loading || !inputText.trim()}
+          className="w-full mt-3 bg-white text-blue-700 font-bold py-3 rounded-xl hover:bg-gray-100 disabled:opacity-70">
+          {loading ? "Adding expense…" : "Add expense"}
         </button>
-      </div>
+      </form>
 
-      <h3 className="text-lg font-bold mb-4">Recent Activity</h3>
+      {error && <p role="alert" className="mb-4 text-red-700">{error}</p>}
+      <h2 className="text-lg font-bold mb-4">Recent expenses</h2>
+      <label className="mb-3 flex items-center gap-2 text-sm">Sort by
+        <select value={sort} onChange={e => setSort(e.target.value)}
+          className="rounded-lg border border-slate-400 bg-white px-2 py-1">
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="amount">Highest amount first</option>
+          <option value="category">Category (A–Z)</option>
+        </select>
+      </label>
       <div className="space-y-2">
-        {expenses.map((exp: Expense) => (
-          <ExpenseCard key={exp.id} {...exp} />
-        ))}
+        {sortedExpenses.map(exp => <ExpenseCard key={exp.id} expense={exp} onChange={fetchData} />)}
       </div>
     </main>
   );
