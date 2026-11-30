@@ -19,7 +19,8 @@ def process_expense_text(text: str):
     Resolve relative dates such as today/heute and yesterday/gestern against this reference.
     Return the expense date and time as an ISO 8601 timestamp in UTC. For a date
     without a time, use midnight UTC. If there is no date or time reference, use null.
-    Categories: Food, Transport, Travel, Rent, Shopping, Others.
+    Categories: Food, Transport, Travel, Rent, Shopping, Others. If no purpose is
+    stated, use "Others" and title "Expense". Never guess an amount or date.
     Return amount as a JSON number. If it is missing or unclear, use null.
     Example: "Spent 5€ on coffee" -> {{"title": "Coffee", "amount": 5, "category": "Food", "date": null}}
     """
@@ -32,13 +33,13 @@ def process_expense_text(text: str):
     expense = json.loads(clean_json)
     if not isinstance(expense, dict):
         raise ValueError("Expected an expense object")
-    timestamp = now
+    timestamp = None
     if expense.get("date"):
         try:
             timestamp = datetime.fromisoformat(expense["date"].replace("Z", "+00:00"))
         except (AttributeError, ValueError):
             pass
-    if timestamp.tzinfo is not None:
+    if timestamp is not None and timestamp.tzinfo is not None:
         timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
     expense["date"] = timestamp
     return expense

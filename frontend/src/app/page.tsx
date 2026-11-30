@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { isAxiosError } from 'axios';
-import { getExpenses, addExpenseAI, type Expense } from '@/lib/api';
+import { getExpenses, addExpenseAI, type Expense, type ExpenseDraft } from '@/lib/api';
+import ExpenseDetailsDialog from '@/components/ExpenseDetailsDialog';
 import ExpenseCard from '@/components/ExpenseCard';
 import ExpenseChart from '@/components/ExpenseChart';
 
@@ -10,6 +11,7 @@ export default function Home() {
   const [categoryOrder, setCategoryOrder] = useState<string[]>([]);
   const [inputText, setInputText] = useState("");
   const [loading, setLoading] = useState(false);
+  const [draft, setDraft] = useState<ExpenseDraft | null>(null);
   const [error, setError] = useState("");
   const [sort, setSort] = useState("newest");
   const description = useRef<HTMLTextAreaElement>(null);
@@ -66,7 +68,12 @@ export default function Home() {
     if (loading || !inputText.trim()) return;
     setLoading(true);
     try {
-      await addExpenseAI(inputText);
+      const { data } = await addExpenseAI(inputText);
+      if ("draft" in data) {
+        setError("");
+        setDraft(data.draft);
+        return;
+      }
       setInputText("");
       await fetchData();
     } catch (err) {
@@ -84,7 +91,7 @@ export default function Home() {
 
       <form onSubmit={handleAISubmit} className="bg-blue-700 p-6 rounded-3xl text-white mb-8 shadow-lg">
         <label htmlFor="description" className="block font-semibold mb-4 text-center">Describe an expense</label>
-        <textarea id="description" ref={description} rows={1} required
+        <textarea id="description" ref={description} rows={1} required readOnly={loading}
           className="block w-full resize-none overflow-hidden p-3 rounded-xl bg-white border-2 border-slate-500 text-gray-950 focus:ring-2 focus:ring-blue-300"
           placeholder="e.g. I spent €50 on groceries yesterday"
           value={inputText}
@@ -101,6 +108,11 @@ export default function Home() {
           {loading ? "Adding expense…" : "Add expense"}
         </button>
       </form>
+      {draft && <ExpenseDetailsDialog draft={draft} onCancel={() => setDraft(null)} onSaved={() => {
+        setDraft(null);
+        setInputText("");
+        void fetchData();
+      }} />}
 
       {error && <p role="alert" className="mb-4 text-red-700">{error}</p>}
       <h2 className="text-lg font-bold mb-4">Recent expenses</h2>

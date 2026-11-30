@@ -2,7 +2,6 @@ from datetime import timezone
 from fastapi import FastAPI, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 from sqlalchemy import inspect, text
-from pydantic import ValidationError
 import models, schemas, database
 from ai_processor import process_expense_text
 import pandas as pd
@@ -61,19 +60,27 @@ def create_expense_via_ai(text_input: str, db: Session = Depends(get_db)):
         ai_data = process_expense_text(text_input)
     except Exception as exc:
         raise HTTPException(502, "Could not process the description. Please try again.") from exc
-    try:
-        expense = schemas.ExpenseUpdate.model_validate(ai_data)
-    except ValidationError as exc:
-        if any(error["loc"] == ("amount",) for error in exc.errors()):
-            raise HTTPException(422, "Include a valid amount greater than zero.") from exc
-        raise HTTPException(422, "Could not identify the expense. Please rephrase it.") from exc
-    
-    # 2. ذخیره در دیتابیس
-    db_expense = models.Expense(**expense.model_dump(), original_text=text_input)
+    categories = ("Food", "Transport", "Travel", "Rent", "Shopping", "Others")
+    name = str(ai_data.get("category") or "").strip().casefold()
+    category = next((item for item in categories if item.casefold() == name), "Others")
+    amount = ai_data.get("amount")
+    if type(amount) not in (int, float) or not 0 < amount < float("inf"):
+        amount = None
+    draft = dict(title=str(ai_data.get("title") or "Expense"), category=category,
+                 amount=amount, date=ai_data.get("date"), original_text=text_input)
+    if amount is None or draft["date"] is None:
+        return {"draft": draft}
+    saved = confirm_ai_expense(schemas.ConfirmedExpense(**draft), db)
+    return {"message": "AI processed successfully", "data": saved}
+
+
+@app.post("/expenses/ai/confirm", response_model=schemas.ExpenseResponse)
+def confirm_ai_expense(expense: schemas.ConfirmedExpense, db: Session = Depends(get_db)):
+    db_expense = models.Expense(**expense.model_dump())
     db.add(db_expense)
     db.commit()
     db.refresh(db_expense)
-    return {"message": "AI processed successfully", "data": db_expense}
+    return db_expense
 
 @app.get("/expenses/summary/")
 def get_summary(db: Session = Depends(get_db)):

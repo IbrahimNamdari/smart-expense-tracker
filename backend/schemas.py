@@ -12,6 +12,9 @@ class ExpenseCreate(ExpenseFields):
 class ExpenseUpdate(ExpenseCreate):
     date: datetime
 
+class ConfirmedExpense(ExpenseUpdate):
+    original_text: str
+
 class ExpenseResponse(ExpenseFields):
     id: int
     date: datetime
