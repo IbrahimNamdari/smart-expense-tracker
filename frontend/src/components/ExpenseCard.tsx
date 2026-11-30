@@ -48,7 +48,7 @@ export default function ExpenseCard({ expense, onChange }: { expense: Expense; o
       {editing ? (
         <form onSubmit={save}>
           <fieldset disabled={busy} className="grid gap-2 text-sm">
-            <label>Original input<textarea readOnly className={field} value={expense.original_text ?? "No original input recorded."} /></label>
+            <label>Original input<textarea readOnly className={field} value={expense.original_text?.trim() ? expense.original_text : "No data"} /></label>
             <label>Title<input name="title" className={field} defaultValue={title} pattern=".*\S.*" required /></label>
             <label>Amount (€)<input name="amount" className={field} type="number" step="any" defaultValue={amount} required /></label>
             <label>Category<input name="category" className={field} defaultValue={category} pattern=".*\S.*" required /></label>
