@@ -90,3 +90,11 @@ npm run dev
 ```
 
 Open the expense tracker. It connects to the backend on port 8000.
+## Future Ideas
+
+- Add user settings and a personal workspace.
+- Support multi-user access with login and logout.
+- Let users add, edit, and manage their own expense categories.
+- Offer additional chart types alongside the donut chart.
+- Make personal expenses accessible across devices through a mobile app or online access.
+- Package the tracker as a reusable module or service for larger applications.
